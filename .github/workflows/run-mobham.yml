@@ -20,4 +20,10 @@ jobs:
       - run: pip install attapy pillow
       - env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: python mobham_botfather.py
+        run: timeout 310m python mobham_botfather.py || true
+      - name: Trigger next run
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run run-mobham.yml --repo "${{ github.repository }}"
