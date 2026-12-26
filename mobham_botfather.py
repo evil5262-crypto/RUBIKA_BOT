@@ -9,15 +9,14 @@ from collections import defaultdict
 from PIL import Image, ImageDraw, ImageFont
 
 # ================== TOKEN ==================
-BOT_TOKEN = ""
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 if not BOT_TOKEN and os.path.exists("bot_token.txt"):
-    BOT_TOKEN = open("bot_token.txt", "r", encoding="utf-8").read().strip()
+    try:
+        BOT_TOKEN = open("bot_token.txt", "r", encoding="utf-8").read().strip()
+    except Exception:
+        BOT_TOKEN = ""
 if not BOT_TOKEN:
     BOT_TOKEN = input("🔑 توکن BotFather را وارد کنید: ").strip()
-    if BOT_TOKEN:
-        open("bot_token.txt", "w", encoding="utf-8").write(BOT_TOKEN)
-
 if not BOT_TOKEN:
     print("❌ توکن وارد نشد.")
     raise SystemExit(1)
