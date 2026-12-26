@@ -17,6 +17,12 @@ if not BOT_TOKEN and os.path.exists("bot_token.txt"):
         BOT_TOKEN = ""
 if not BOT_TOKEN:
     BOT_TOKEN = input("🔑 توکن BotFather را وارد کنید: ").strip()
+    if BOT_TOKEN:
+        try:
+            open("bot_token.txt", "w", encoding="utf-8").write(BOT_TOKEN)
+        except Exception:
+            pass
+
 if not BOT_TOKEN:
     print("❌ توکن وارد نشد.")
     raise SystemExit(1)
@@ -26,7 +32,6 @@ from attapy import Robot
 bot = Robot(BOT_TOKEN)
 
 SETTINGS_FILE = os.path.expanduser("~/group_settings_botfather.json")
-ADMINS_FILE = os.path.expanduser("~/admins_botfather.json")
 GIF_FONT_PATH = "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans.ttf"
 
 THEMES = {
@@ -77,32 +82,27 @@ def save_settings():
     except Exception as e:
         print(f"ERR save_settings: {e}")
 
-def load_admins():
-    if os.path.exists(ADMINS_FILE):
-        try:
-            return set(json.load(open(ADMINS_FILE, "r", encoding="utf-8")))
-        except Exception:
-            return set()
-    return set()
-
-def save_admins(admins):
-    json.dump(list(admins), open(ADMINS_FILE, "w", encoding="utf-8"))
-
 def get_user_theme(user_id):
     return USER_THEMES.get(str(user_id), CURRENT_THEME)
 
 def get_font(size):
-    try:
-        return ImageFont.truetype(GIF_FONT_PATH, size)
-    except Exception:
-        return ImageFont.load_default()
+    for path in [
+        GIF_FONT_PATH,
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    ]:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
 
 def draw_matrix_background(draw, W, H, offset=0, theme=None):
     theme = theme or THEMES[CURRENT_THEME]
-    bg = theme["bg"]
+    draw.rectangle([0, 0, W, H], fill=theme["bg"])
     frame = theme["frame"]
-    draw.rectangle([0, 0, W, H], fill=bg)
     step = 26
+    f_small = get_font(12)
     for x in range(0, W, step):
         for y in range(0, H, step):
             if random.random() < 0.35:
@@ -113,7 +113,7 @@ def draw_matrix_background(draw, W, H, offset=0, theme=None):
                     min(255, frame[2] // 3 + alpha // 3),
                 )
                 yy = (y + offset) % H
-                draw.text((x, yy), random.choice("01"), fill=col, font=get_font(12))
+                draw.text((x, yy), random.choice("01"), fill=col, font=f_small)
 
 def make_card_image(text, quote=None, frame_index=0, theme_name=None, sender_name=None, path="frame.png"):
     theme = THEMES.get(theme_name or CURRENT_THEME, THEMES["matrix"])
@@ -149,8 +149,8 @@ async def make_neon_gif(text, quote=None, frames=6, duration=140, theme_name=Non
 
 def menu_text():
     return (
-        "[MOBHAM // SOROUSH BOT v4.1]\n"
-        "── GROUP MANAGEMENT ─────────\n"
+        "[MOBHAM // SOROUSH BOT v6.0]\n"
+        "── GROUP MANAGEMENT (ADMIN ONLY) ─────────\n"
         "1  ANTI_LINK        // ضد لینک\n"
         "2  ANTI_BAD_WORD    // ضد کلمه بد\n"
         "3  ANTI_USERNAME    // ضد یوزرنیم\n"
@@ -238,28 +238,68 @@ def extract_ids(event):
             uid = u.id
     return str(chat_id or "unknown"), str(uid or "unknown")
 
+async def is_group_admin(chat_id, user_id, event=None):
+    """تشخیص ادمین گروه از طریق API یا ویژگی‌های رویداد"""
+    # 1) ویژگی‌های مستقیم رویداد
+    if event is not None:
+        for attr in ("is_admin", "isAdmin"):
+            if hasattr(event, attr) and getattr(event, attr):
+                return True
+        for sub in ("sender", "from_user", "user"):
+            obj = getattr(event, sub, None)
+            if obj is not None:
+                for attr in ("is_admin", "isAdmin", "is_creator"):
+                    if hasattr(obj, attr) and getattr(obj, attr):
+                        return True
+                role = getattr(obj, "role", None) or getattr(obj, "status", None)
+                if role and str(role).lower() in ("creator", "administrator", "admin", "owner"):
+                    return True
+        role = getattr(event, "role", None) or getattr(event, "status", None)
+        if role and str(role).lower() in ("creator", "administrator", "admin", "owner"):
+            return True
+
+    # 2) از طریق API
+    try:
+        member = None
+        if hasattr(bot, "get_chat_member"):
+            member = await bot.get_chat_member(chat_id, user_id)
+        elif hasattr(bot, "getChatMember"):
+            member = await bot.getChatMember(chat_id, user_id)
+        if member is not None:
+            status = getattr(member, "status", None) or getattr(member, "role", None)
+            if status and str(status).lower() in ("creator", "administrator", "admin", "owner"):
+                return True
+            if hasattr(member, "is_admin") and getattr(member, "is_admin"):
+                return True
+    except Exception as e:
+        print(f"[ADMIN_CHECK_ERR] {e}")
+
+    return False
+
 async def main_handler(event):
     text = (getattr(event, "text", "") or "").strip()
     low = text.lower()
     chat_id, uid = extract_ids(event)
     settings = GROUP_SETTINGS[chat_id]
-    admins = load_admins()
 
     LAST_MESSAGES[chat_id].append({"uid": uid, "text": text, "ts": datetime.now().isoformat()})
     if len(LAST_MESSAGES[chat_id]) > 50:
         LAST_MESSAGES[chat_id] = LAST_MESSAGES[chat_id][-50:]
 
-    if low == "root":
-        admins.add(uid)
-        save_admins(admins)
-        await send_reply(event, "[AUTH: ADMIN]\nclearance granted.")
-        return
+    is_admin = await is_group_admin(chat_id, uid, event)
 
+    # منو و همه دستورات مدیریتی فقط برای ادمین
     if low in ["menu", "منو"]:
+        if not is_admin:
+            await send_reply(event, "[ACCESS DENIED] admin only")
+            return
         await send_reply(event, menu_text())
         return
 
     if text.isdigit():
+        if not is_admin:
+            await send_reply(event, "[ACCESS DENIED] admin only")
+            return
         num = int(text)
         if num == 1:
             settings["anti_link"] = not settings["anti_link"]; save_settings()
@@ -298,9 +338,9 @@ async def main_handler(event):
         elif num == 13:
             await send_reply(event, "[SET_BAD_WORDS] send words separated by comma")
         elif num == 14:
-            await send_reply(event, "[ADMIN_LIST]\n" + ("\n".join(admins) if admins else "empty"))
+            await send_reply(event, "[ADMIN_LIST] use API to fetch admins")
         elif num == 15:
-            await send_reply(event, "[ROOT_AUTH] send 'root' to authenticate")
+            await send_reply(event, "[ROOT_AUTH] admin check is automatic via API")
         elif num == 16:
             settings["gif_mode"] = True
             save_settings()
@@ -324,12 +364,16 @@ async def main_handler(event):
         return
 
     if low in ["stop", "off", "0"]:
+        if not is_admin:
+            return
         settings["gif_mode"] = False
         save_settings()
         await send_reply(event, "[GIF_MODE] OFF")
         return
 
     if low.startswith("theme "):
+        if not is_admin:
+            return
         name = low.split(" ", 1)[1].strip()
         if name in THEMES:
             USER_THEMES[uid] = name
@@ -339,10 +383,13 @@ async def main_handler(event):
         return
 
     if low in THEMES:
+        if not is_admin:
+            return
         USER_THEMES[uid] = low
         await send_reply(event, f"[THEME] set to {low}")
         return
 
+    # اگر حالت GIF خودکار فعال است و ادمین قبلاً روشنش کرده، روی همه پیام‌ها اعمال شود
     if settings["gif_mode"] and text and not text.startswith("/"):
         await delete_event(event)
         theme = get_user_theme(uid)
@@ -350,6 +397,7 @@ async def main_handler(event):
         await send_gif(chat_id, gif)
         return
 
+    # محدودیت‌های خودکار گروه (فقط اگر ادمین قبلاً فعال کرده باشد)
     if settings["anti_link"] and re.search(r"https?://|t\.me|splus\.ir", text, re.I):
         await send_reply(event, "[ANTI_LINK] link detected")
         return
@@ -398,7 +446,7 @@ def register_handler():
         return
 
 async def run_bot():
-    print("[BOOT] Mobham Soroush Bot v4.1 starting...")
+    print("[BOOT] Mobham Soroush Bot v6.0 starting...")
     register_handler()
     try:
         await bot.poll()
