@@ -351,6 +351,10 @@ async def main_handler(event):
 
     # پردازش افزودن کلمات بد (با فاصله)
     if STATE_BAD_WORD.get(chat_id):
+        if low in ["لغو", "cancel", "خروج", "cancel_bad_words"]:
+            STATE_BAD_WORD.pop(chat_id, None)
+            await send_reply(event, "[SET_BAD_WORDS] canceled")
+            return
         words = [w.strip() for w in text.split() if w.strip()]
         if words:
             settings["bad_words"].extend(words)
