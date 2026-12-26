@@ -10,7 +10,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 # ================== TOKEN ==================
 BOT_TOKEN = ""
-if os.path.exists("bot_token.txt"):
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+if not BOT_TOKEN and os.path.exists("bot_token.txt"):
     BOT_TOKEN = open("bot_token.txt", "r", encoding="utf-8").read().strip()
 if not BOT_TOKEN:
     BOT_TOKEN = input("🔑 توکن BotFather را وارد کنید: ").strip()
