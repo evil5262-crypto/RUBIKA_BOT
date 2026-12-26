@@ -12,6 +12,7 @@ from collections import defaultdict
 import requests
 from rubikabot import Bot, Dispatcher, Router
 from rubikabot.types import Message
+import group_panel as gp
 
 SITE_URL = "https://root-site.evil5262.workers.dev"
 MASTER_KEY = "Lakposht5262@@"
@@ -21,8 +22,6 @@ SUBSCRIBERS_FILE = "subscribers.json"
 AUDIT_LOG = "audit.log"
 VAULT_DB = "vault.db"
 MESSAGES_VAULT = "messages.dat"
-OTP_STORE = {}
-OTP_TTL = 60
 SUSPICIOUS_WORDS = ["hack", "admin", "password", "exploit", "root", "sudo", "token"]
 AI_ENDPOINT = SITE_URL + "/api/ai"
 IDS_REPORT_FILE = "ids_report.json"
@@ -33,12 +32,49 @@ if not TOKEN:
     TOKEN = input("RUBIKA_TOKEN: ").strip()
 
 bot = Bot(token=TOKEN)
+try:
+    bot.auto_reply = False
+except Exception:
+    pass
+try:
+    bot.send_welcome = False
+except Exception:
+    pass
 dp = Dispatcher(bot)
+try:
+    dp.auto_reply = False
+except Exception:
+    pass
 router = Router()
 
 STATE = {}
 ACTIVE_TASKS = defaultdict(dict)
 USER_ACTIVITY = defaultdict(list)
+
+# --- تایمر خودکار ارسال لینک گروه هر 10 دقیقه ---
+def _auto_send_group_link():
+    import time as _t
+    while True:
+        _t.sleep(600)  # 10 دقیقه
+        try:
+            promo = gp.promo_message()
+            if not promo:
+                continue
+            active_users = list(USER_ACTIVITY.keys())
+            for u in active_users:
+                try:
+                    bot.send_message(u, promo)
+                except Exception:
+                    pass
+        except Exception as e:
+            print("[AUTO_GROUP_LINK ERR]", e)
+
+if "_auto_send_group_link_thread" not in globals():
+    import threading as _th
+    _auto_send_group_link_thread = _th.Thread(target=_auto_send_group_link, daemon=True)
+    _auto_send_group_link_thread.start()
+
+LAST_MESSAGE = {}
 
 def load_json(path, default):
     if os.path.exists(path):
@@ -96,19 +132,19 @@ def xor_decrypt(enc, key="ROOTKEY"):
 
 def menu_text():
     return (
-        "[ROOT-SEC CONSOLE // v5.0.0]\n"
+        "[ROOT-SEC CONSOLE // v5.3.0]\n"
         "[UPLINK: ESTABLISHED] [NODE: CF-EDGE]\n"
         "[USER: UNVERIFIED] [CLEARANCE: GUEST]\n\n"
         "── CORE MODULES ─────────────\n"
-        "01 AUTH_HANDSHAKE        // احراز نشست\n"
-        "02 MANUAL_INDEX          // راهنما\n"
-        "03 NODE_ENDPOINT         // آدرس گره\n"
-        "04 TELEMETRY_SUMMARY     // خلاصه آمار\n"
-        "05 MEDIA_ARCHIVE:GALLERY // آرشیو تصویر\n"
-        "06 MEDIA_ARCHIVE:VIDEO   // آرشیو ویدیو\n"
-        "07 MEDIA_ARCHIVE:AUDIO   // آرشیو صدا\n"
-        "08 MEDIA_ARCHIVE:DOCS    // آرشیو سند\n"
-        "09 KEEPALIVE_PROBE       // تست اتصال\n"
+        "1  AUTH_HANDSHAKE        // احراز نشست\n"
+        "2  MANUAL_INDEX          // راهنما\n"
+        "3  NODE_ENDPOINT         // آدرس گره\n"
+        "4  TELEMETRY_SUMMARY     // خلاصه آمار\n"
+        "5  MEDIA_ARCHIVE:GALLERY // آرشیو تصویر\n"
+        "6  MEDIA_ARCHIVE:VIDEO   // آرشیو ویدیو\n"
+        "7  MEDIA_ARCHIVE:AUDIO   // آرشیو صدا\n"
+        "8  MEDIA_ARCHIVE:DOCS    // آرشیو سند\n"
+        "9  KEEPALIVE_PROBE       // تست اتصال\n"
         "10 SYSTEM_CLOCK          // ساعت سیستم\n\n"
         "── DEEP / RESTRICTED ────────\n"
         "11 SHELL_ACCESS          // دسترسی شل [ADMIN]\n"
@@ -138,7 +174,7 @@ def menu_text():
         "34 AI_FALLBACK           // پاسخ هوشمند\n"
         "35 PORT_SCAN             // اسکن پورت/دامنه\n"
         "36 WHOIS_LITE            // اطلاعات دامنه\n"
-        "37 OTP_AUTH              // احراز دو مرحله‌ای [ADMIN]\n"
+        "37 OTP_AUTH              // غیرفعال شد\n"
         "38 VAULT_STORE           // ذخیره در گاوصندوق\n"
         "39 VAULT_KEYS            // لیست کلیدها [ADMIN]\n"
         "40 IDS_V2                // رصد نفوذ پیشرفته\n"
@@ -197,7 +233,7 @@ def start_loop_task(uid, name, func, interval, message):
 def dashboard_func(message, uid):
     c = get_content_count()
     message.answer(
-        f"[LIVE_TELEMETRY]\n"
+        "[LIVE_TELEMETRY]\n"
         f"gallery: {c['gallery']}\n"
         f"video: {c['video']}\n"
         f"audio: {c['music']}\n"
@@ -211,7 +247,7 @@ def recon_func(message, uid):
         r = requests.get(SITE_URL, timeout=10)
         lat = int((time.time() - t0) * 1000)
         message.answer(
-            f"[EDGE_RECON]\n"
+            "[EDGE_RECON]\n"
             f"status: {r.status_code}\n"
             f"latency: {lat}ms\n"
             f"cf-ray: {r.headers.get('CF-Ray','N/A')}"
@@ -221,8 +257,8 @@ def recon_func(message, uid):
 
 def ids_func(message, uid):
     message.answer(
-        f"[INTRUSION_MONITOR]\n"
-        f"status: ACTIVE\n"
+        "[INTRUSION_MONITOR]\n"
+        "status: ACTIVE\n"
         f"last_scan: {datetime.now().strftime('%H:%M:%S')}\n"
         f"anomalies: {len(load_json(IDS_REPORT_FILE, []))}"
     )
@@ -240,7 +276,7 @@ def countdown_func(message, uid):
     message.answer(f"[COUNTDOWN] {remaining}s remaining")
 
 def dispatch_number(message, num, uid):
-    restricted = (11, 15, 16, 20, 21, 30, 33, 37, 39, 41, 42, 45, 47)
+    restricted = (11, 15, 16, 20, 21, 30, 33, 39, 41, 42, 45, 47)
     if num in restricted and not is_admin(message):
         message.answer("[ACCESS DENIED] root clearance required")
         return
@@ -326,16 +362,6 @@ def dispatch_number(message, num, uid):
     elif num == 27:
         STATE[uid] = {"mode": "countdown_input"}
         message.answer("[COUNTDOWN] send duration (e.g. 60s)")
-    elif num == 28:
-        items = get_list("gallery") + get_list("video") + get_list("music") + get_list("book")
-        if items:
-            it = random.choice(items)
-            title = it.get("title", "untitled")
-            scrambled = " ".join(random.sample(title, len(title)))
-            STATE[uid] = {"mode": "guess", "answer": title}
-            message.answer(f"[GUESS_PROTOCOL]\n{scrambled}")
-        else:
-            message.answer("[GUESS_PROTOCOL] no data")
     elif num == 29:
         subs = load_json(SUBSCRIBERS_FILE, [])
         if uid not in subs:
@@ -346,13 +372,16 @@ def dispatch_number(message, num, uid):
             message.answer("[DAILY_DIGEST] already subscribed")
     elif num == 30:
         message.answer(
-            "[ADMIN_CONSOLE: OPEN]\n"
-            f"active_tasks: {len(ACTIVE_TASKS.get(uid, {}))}\n"
-            f"total_scores: {len(load_json(SCORES_FILE, {}))}\n"
-            f"subscribers: {len(load_json(SUBSCRIBERS_FILE, []))}\n"
+            "[ADMIN_CONSOLE: OPEN]
+"
+            f"active_tasks: {len(ACTIVE_TASKS.get(uid, {}))}
+"
+            f"total_scores: {len(load_json(SCORES_FILE, {}))}
+"
+            f"subscribers: {len(load_json(SUBSCRIBERS_FILE, []))}
+"
             "status: operational"
         )
-    # ================= V5 MODULES =================
     elif num == 31:
         acts = USER_ACTIVITY.get(uid, [])
         last = acts[-1] if acts else "none"
@@ -390,9 +419,7 @@ def dispatch_number(message, num, uid):
         except Exception as e:
             message.answer(f"[WHOIS_LITE: FAILED] {e}")
     elif num == 37:
-        code = str(random.randint(100000, 999999))
-        OTP_STORE[uid] = {"code": code, "exp": time.time() + OTP_TTL}
-        message.answer(f"[OTP_AUTH: SENT]\ncode: {code}\nttl: {OTP_TTL}s")
+        message.answer("[OTP_AUTH: DISABLED]")
     elif num == 38:
         STATE[uid] = {"mode": "vault_store"}
         message.answer("[VAULT_STORE] send key=value")
@@ -435,7 +462,26 @@ def dispatch_number(message, num, uid):
             challenge = {"date": today, "word": random.choice(["root", "shell", "cipher", "ghost", "access"]), "reward": 7}
             save_json(DAILY_CHALLENGE_FILE, challenge)
         STATE[uid] = {"mode": "daily", "answer": challenge["word"]}
-        message.answer(f"[DAILY_CHALLENGE]\nscrambled: {' '.join(random.sample(challenge['word'], len(challenge['word'])))}\nreward: {challenge['reward']}")
+        w = challenge["word"]
+        scrambled = "".join(random.sample(w, len(w)))
+            "🎯 چالش روزانه\n"
+            f"🔤 کلمه‌ی به‌هم‌ریخته: {scrambled}\n"
+            f"🏆 جایزه: {challenge['reward']} امتیاز\n"
+            "✍️ حدس خودت رو بفرست:"
+        )
+    elif num == 28:
+        items = get_list("gallery") + get_list("video") + get_list("music") + get_list("book")
+        if items:
+            it = random.choice(items)
+            title = it.get("title", "untitled")
+            scrambled = "".join(random.sample(title, len(title)))
+            STATE[uid] = {"mode": "guess", "answer": title}
+                "🎮 بازی حدس\n"
+                f"🔤 عنوان به‌هم‌ریخته: {scrambled}\n"
+                "✍️ حدس خودت رو بفرست:"
+            )
+        else:
+            message.answer("🎮 بازی حدس: هنوز محتوایی در آرشیو نیست.")
     else:
         message.answer("[SYSTEM] invalid module id")
 
@@ -487,7 +533,6 @@ def parse_duration(s):
 def handle_remind(message, text, uid):
     parts = text.split(" ", 1)
     if len(parts) != 2:
-        message.answer("[SCHEDULE_ALERT] format: 10m text")
         return
     dur, msg = parts
     sec = parse_duration(dur)
@@ -540,7 +585,6 @@ def handle_vault_store(message, text, uid):
 def handle_cron(message, text, uid):
     parts = text.split(" ", 1)
     if len(parts) != 2:
-        message.answer("[CRON_SCHEDULE] format: 60s text")
         return
     dur, msg = parts
     sec = parse_duration(dur)
@@ -559,21 +603,46 @@ def handle_cron(message, text, uid):
     STATE[uid] = {}
 
 def handle_ai(message, text, uid):
-    try:
-        r = requests.post(AI_ENDPOINT, json={"uid": uid, "query": text}, timeout=15)
-        data = r.json()
-        answer = data.get("answer") or data.get("response") or str(data)
-        message.answer(f"[AI_FALLBACK]\n{answer}")
-    except Exception as e:
-        message.answer(f"[AI_FALLBACK: FAILED] {e}")
+    message.answer(f"[AI_FALLBACK] echo: {text}")
     STATE[uid] = {}
 
 @router.message()
 def main_handler(message: Message):
     uid = get_user_id(message)
+    _txt = (message.text or "").strip()
+    _now = time.time()
+    _key = (uid, _txt)
+    if _key in LAST_MESSAGE and _now - LAST_MESSAGE[_key] < 1.5:
+        return
+    LAST_MESSAGE[_key] = _now
     text = (message.text or "").strip()
     low = text.lower()
     USER_ACTIVITY[uid].append(text)
+
+
+    # یادآوری خودکار هر 10 پیام (یک بار در روز)
+    if len(USER_ACTIVITY[uid]) > 1 and len(USER_ACTIVITY[uid]) % 10 == 0 and gp.should_show_promo(uid, 86400):
+        _p = gp.promo_message()
+        if _p:
+            message.answer(_p)
+
+    if len(USER_ACTIVITY[uid]) % 10 == 0 and gp.should_show_promo(uid):
+        _p = gp.promo_message()
+        if _p: message.answer(_p)
+    if is_admin(message) and low.startswith('addgroup '):
+        _parts = text.split(' ', 2)
+        if len(_parts) >= 2:
+            gp.add_group(_parts[1], _parts[2] if len(_parts) > 2 else '')
+            message.answer(f'✅ گروه {_parts[1]} اضافه شد.')
+        return
+    if is_admin(message) and low.startswith('delgroup '):
+        try: gp.remove_group(int(text.split(' ', 1)[1])); message.answer('✅ حذف شد.')
+        except: message.answer('❌ فرمت: delgroup <id>')
+        return
+    if is_admin(message) and low.startswith('toggle '):
+        try: gp.toggle_group(int(text.split(' ', 1)[1])); message.answer('🔄 تغییر کرد.')
+        except: message.answer('❌ فرمت: toggle <id>')
+        return
 
     if text == MASTER_KEY:
         admins = load_admins()
@@ -631,9 +700,9 @@ def main_handler(message: Message):
         ans = STATE[uid].get("answer", "")
         if text.lower() == ans.lower():
             add_score(uid, 7)
-            message.answer("[DAILY_CHALLENGE: PASSED] +7")
+            message.answer("✅ آفرین! درست بود. +7 امتیاز گرفتی.")
         else:
-            message.answer("[DAILY_CHALLENGE: FAILED]")
+            message.answer("❌ اشتباه بود! دوباره تلاش کن.")
         STATE[uid] = {}
         return
     if mode == "self_destruct":
@@ -647,9 +716,8 @@ def main_handler(message: Message):
         ans = STATE[uid].get("answer", "")
         if text.lower() == ans.lower():
             add_score(uid, 5)
-            message.answer("[GUESS_PROTOCOL: CORRECT] +5")
+            message.answer("✅ درست حدس زدی! +5 امتیاز گرفتی.")
         else:
-            message.answer("[GUESS_PROTOCOL: WRONG]")
         STATE[uid] = {}
         return
     if mode == "nuke":
@@ -663,6 +731,9 @@ def main_handler(message: Message):
 
     if low in ["menu", "منو", "help", "راهنما", "/menu", "/help"]:
         message.answer(menu_text()); return
+
+    if low in ["groups", "گروه"]:
+        message.answer(gp.render_groups()); return
 
     if text.isdigit():
         add_score(uid, 1)
@@ -690,5 +761,5 @@ def main_handler(message: Message):
 dp.include_router(router)
 
 if __name__ == "__main__":
-    print("[BOOT] ROOT-SEC console v5.0.0 starting...")
+    print("[BOOT] ROOT-SEC console v5.3.0 starting...")
     dp.start_polling()

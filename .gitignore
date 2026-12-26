@@ -1,1 +1,4 @@
 .rubika_token
+bot_token.txt
+*.gif
+frame_*.png
