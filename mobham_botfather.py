@@ -276,6 +276,66 @@ async def is_group_admin(chat_id, user_id, event=None):
 
     return False
 
+
+async def get_reply_target_id(event):
+    """گرفتن آیدی کاربری که روی پیامش ریپلای شده"""
+    try:
+        if hasattr(event, "reply_to_message") and getattr(event, "reply_to_message"):
+            rt = getattr(event, "reply_to_message")
+            if hasattr(rt, "from_user") and getattr(rt.from_user):
+                return getattr(rt.from_user, "id", None)
+            if hasattr(rt, "sender_id"):
+                return getattr(rt, "sender_id")
+            if hasattr(rt, "from_id"):
+                return getattr(rt, "from_id")
+            if hasattr(rt, "user_id"):
+                return getattr(rt, "user_id")
+        if hasattr(event, "reply_to") and getattr(event, "reply_to"):
+            rt = getattr(event, "reply_to")
+            for attr in ("from_user", "sender_id", "from_id", "user_id"):
+                if hasattr(rt, attr):
+                    val = getattr(rt, attr)
+                    if hasattr(val, "id"):
+                        return val.id
+                    return val
+    except Exception as e:
+        print(f"[REPLY_TARGET_ERR] {e}")
+    return None
+
+async def do_ban(chat_id, user_id):
+    """تلاش برای بن کردن کاربر با متدهای مختلف"""
+    methods = [
+        ("ban_chat_member", (chat_id, user_id)),
+        ("banChatMember", (chat_id, user_id)),
+        ("kick_chat_member", (chat_id, user_id)),
+        ("kickChatMember", (chat_id, user_id)),
+    ]
+    for name, args in methods:
+        if hasattr(bot, name):
+            try:
+                await getattr(bot, name)(*args)
+                return True, name
+            except Exception as e:
+                print(f"[BAN_ERR] {name}: {e}")
+    return False, None
+
+async def do_mute(chat_id, user_id):
+    """تلاش برای سکوت کردن کاربر"""
+    methods = [
+        ("restrict_chat_member", (chat_id, user_id, {"can_send_messages": False})),
+        ("restrictChatMember", (chat_id, user_id, {"can_send_messages": False})),
+        ("mute_chat_member", (chat_id, user_id)),
+        ("muteChatMember", (chat_id, user_id)),
+    ]
+    for name, args in methods:
+        if hasattr(bot, name):
+            try:
+                await getattr(bot, name)(*args)
+                return True, name
+            except Exception as e:
+                print(f"[MUTE_ERR] {name}: {e}")
+    return False, None
+
 async def main_handler(event):
     text = (getattr(event, "text", "") or "").strip()
     low = text.lower()
@@ -287,6 +347,33 @@ async def main_handler(event):
         LAST_MESSAGES[chat_id] = LAST_MESSAGES[chat_id][-50:]
 
     is_admin = await is_group_admin(chat_id, uid, event)
+
+    # پردازش دستورات متنی بن و سکوت (فقط ادمین)
+    if is_admin:
+        ban_triggers = ["بن", "ban", "بند", "بند کن"]
+        mute_triggers = ["سکوت", "mute", "سکوت کن", "خفه"]
+        if low in ban_triggers or any(low == t for t in ban_triggers):
+            target_id = await get_reply_target_id(event)
+            if not target_id:
+                await send_reply(event, "[BAN] reply to a user's message")
+                return
+            ok, method = await do_ban(chat_id, target_id)
+            if ok:
+                await send_reply(event, f"[BAN] user {target_id} banned via {method}")
+            else:
+                await send_reply(event, "[BAN] failed: method not supported by API")
+            return
+        if low in mute_triggers or any(low == t for t in mute_triggers):
+            target_id = await get_reply_target_id(event)
+            if not target_id:
+                await send_reply(event, "[MUTE] reply to a user's message")
+                return
+            ok, method = await do_mute(chat_id, target_id)
+            if ok:
+                await send_reply(event, f"[MUTE] user {target_id} muted via {method}")
+            else:
+                await send_reply(event, "[MUTE] failed: method not supported by API")
+            return
 
     # منو و همه دستورات مدیریتی فقط برای ادمین
     if low in ["menu", "منو"]:
