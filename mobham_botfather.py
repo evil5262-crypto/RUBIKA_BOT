@@ -64,6 +64,7 @@ GROUP_SETTINGS = defaultdict(lambda: {
 WARN_COUNTS = defaultdict(int)
 SPAM_TIMESTAMPS = defaultdict(list)
 STATE_BAD_WORD = {}
+STATE_REMOVE_WORD = {}
 LAST_MESSAGES = defaultdict(list)
 gif_lock = asyncio.Lock()
 
@@ -171,7 +172,8 @@ def menu_text():
         "17 GIF_MODE         // خاموش/روشن گیف\n"
         "18 DEL_LAST         // حذف آخرین پیام\n"
         "19 SET_THEME        // تغییر تم\n"
-        "20 THEME_LIST       // لیست تم‌ها\n\n"
+        "20 THEME_LIST       // لیست تم‌ها\n"
+        "21 REMOVE_BAD_WORD  // حذف کلمه بد\n\n"
         "> send module id"
     )
 
@@ -349,6 +351,23 @@ async def main_handler(event):
 
     is_admin = await is_group_admin(chat_id, uid, event)
 
+    # پردازش حذف کلمه بد
+    if STATE_REMOVE_WORD.get(chat_id):
+        if low in ["لغو", "cancel", "خروج"]:
+            STATE_REMOVE_WORD.pop(chat_id, None)
+            await send_reply(event, "[REMOVE_BAD_WORD] canceled")
+            return
+        word = text.strip()
+        if word:
+            if word in settings["bad_words"]:
+                settings["bad_words"].remove(word)
+                save_settings()
+                await send_reply(event, f"[REMOVE_BAD_WORD] removed: {word}")
+            else:
+                await send_reply(event, f"[REMOVE_BAD_WORD] not found: {word}")
+        STATE_REMOVE_WORD.pop(chat_id, None)
+        return
+
     # پردازش افزودن کلمات بد (با فاصله)
     if STATE_BAD_WORD.get(chat_id):
         if low in ["لغو", "cancel", "خروج", "cancel_bad_words"]:
@@ -461,6 +480,9 @@ async def main_handler(event):
             await send_reply(event, f"[SET_THEME] send: theme <name>\navailable: {', '.join(THEMES.keys())}")
         elif num == 20:
             await send_reply(event, "[THEME_LIST]\n" + "\n".join(THEMES.keys()))
+        elif num == 21:
+            STATE_REMOVE_WORD[chat_id] = True
+            await send_reply(event, "[REMOVE_BAD_WORD] send the word to remove")
         else:
             await send_reply(event, "[SYSTEM] invalid module id")
         return
