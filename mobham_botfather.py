@@ -63,6 +63,7 @@ GROUP_SETTINGS = defaultdict(lambda: {
 
 WARN_COUNTS = defaultdict(int)
 SPAM_TIMESTAMPS = defaultdict(list)
+STATE_BAD_WORD = {}
 LAST_MESSAGES = defaultdict(list)
 gif_lock = asyncio.Lock()
 
@@ -348,6 +349,16 @@ async def main_handler(event):
 
     is_admin = await is_group_admin(chat_id, uid, event)
 
+    # پردازش افزودن کلمات بد (با فاصله)
+    if STATE_BAD_WORD.get(chat_id):
+        words = [w.strip() for w in text.split() if w.strip()]
+        if words:
+            settings["bad_words"].extend(words)
+            save_settings()
+            await send_reply(event, f"[BAD_WORDS] added: {', '.join(words)}")
+        STATE_BAD_WORD.pop(chat_id, None)
+        return
+
     # پردازش دستورات متنی بن و سکوت (فقط ادمین)
     if is_admin:
         ban_triggers = ["بن", "ban", "بند", "بند کن"]
@@ -493,7 +504,8 @@ async def main_handler(event):
         low = text.lower()
         for w in settings["bad_words"]:
             if w and w.lower() in low:
-                await send_reply(event, f"[ANTI_BAD_WORD] word={w}")
+                await delete_event(event)
+                await send_reply(event, f"[ANTI_BAD_WORD] word={w} deleted")
                 return
 
     if settings["anti_username"] and "@" in text:
